@@ -7,10 +7,29 @@ module Qes
         extend ActiveSupport::Concern
 
         prepended do
+          before_validation :ensure_qes_signing_order
           validate :qes_signing_order
         end
 
         private
+
+        # Pořadí QES šablony je dané polem `submitters` a runtime si ho vynucuje
+        # (`Submission#maybe_preserve_qes_order`), ale bez `preserved` v preferencích
+        # ho DocuSeal nemusí respektovat (default je `random`). Normalizujeme, místo
+        # abychom uložení odmítli: builder posílá jen name/schema/submitters/fields/
+        # variables_schema, takže `submitters_order` v UI nastavit nelze a chyba by
+        # byla slepá ulička. Explicitní `order` u signerů zůstává plnohodnotná volba.
+        def ensure_qes_signing_order
+          return unless Qes.enabled? && fields.any? { |field| field['type'] == 'qes' }
+
+          signers = submitters.reject { |submitter| submitter['is_viewer'] }
+
+          return if signers.size <= 1
+          return if preferences['submitters_order'] == 'preserved'
+          return if signers.all? { |signer| signer['order'].present? }
+
+          self.preferences = preferences.merge('submitters_order' => 'preserved')
+        end
 
         # `QES_ENABLED=false` je feature gate (nález #10): s vypnutým QES se naše
         # validace nespouští, takže operátor může QES šablonu i od-QESovat.
@@ -24,7 +43,7 @@ module Qes
           return if qes_uuids.empty? || signers.size <= 1
 
           add_optional_qes_error(signers, qes_uuids)
-          return unless order_valid?(signers)
+          return unless order_unique?(signers)
 
           add_mixed_order_error(signers, qes_uuids)
         end
@@ -53,18 +72,14 @@ module Qes
           field['submitter_uuid'] == signer['uuid'] && field['type'] == 'qes' && field['required']
         end
 
-        def order_valid?(signers)
+        # Chybějící pořadí se nehlásí: `ensure_qes_signing_order` ho normalizuje
+        # na `preserved`. Paralelní pořadí (dva signeři se stejným `order`) ale
+        # deterministické řetězení neumožňuje ani s `preserved`.
+        def order_unique?(signers)
           orders = signer_orders(signers)
+          return true if orders.values.uniq.size == orders.size
 
-          if orders.values.uniq.size != orders.size
-            errors.add(:fields, 'qes_parallel_signers_not_allowed')
-            return false
-          end
-
-          return true if preferences['submitters_order'] == 'preserved' ||
-                         signers.all? { |signer| signer['order'].present? }
-
-          errors.add(:fields, 'qes_signing_order_required')
+          errors.add(:fields, 'qes_parallel_signers_not_allowed')
           false
         end
 

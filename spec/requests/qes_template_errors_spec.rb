@@ -48,12 +48,28 @@ RSpec.describe 'QES template validation errors', type: :request do
     expect(response.parsed_body['error']).to include(I18n.t('qes.error.qes_signers_must_be_last'))
   end
 
-  it 'renders the preferences modal with the error instead of 500' do
-    post template_preferences_path(template), params: { template: { preferences: { submitters_order: '' } } }
+  # Builder posílá JSON body bez `Accept: application/json` (fetch default `*/*`),
+  # takže se chyba musí poznat podle těla requestu, ne podle `request.format`.
+  it 'returns 422 for the builder autosave with fetch headers' do
+    put template_path(template),
+        params: { template: { fields: fields_without_qes_for(template.submitters.last),
+                              submitters: template.submitters } }.to_json,
+        headers: { 'Accept' => '*/*', 'Content-Type' => 'application/json' }
 
     expect(response).to have_http_status(:unprocessable_content)
-    expect(response.body).to include(I18n.t('qes.error.qes_signing_order_required'))
-    expect(template.reload.preferences['submitters_order']).to eq('preserved')
+    expect(response.parsed_body['error']).to include(I18n.t('qes.error.qes_signers_must_be_last'))
+  end
+
+  it 'renders the preferences modal with the error instead of 500' do
+    # Starší šablona s volitelným QES polem: nová pravidla ji odmítnou při každém uložení.
+    Qes::Config[:enabled] = false
+    template.update!(fields: template.fields.map { |field| field.merge('required' => false) })
+    Qes::Config[:enabled] = true
+
+    post template_preferences_path(template), params: { template: { preferences: { require_phone_2fa: true } } }
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.body).to include(I18n.t('qes.error.qes_optional_signers_not_allowed'))
   end
 
   # Nález #5: hook nesmí převést RecordInvalid z jiného záznamu na QES 422.

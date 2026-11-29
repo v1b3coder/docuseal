@@ -25,12 +25,18 @@ module Qes
             I18n.t("qes.error.#{item.message}", default: item.full_message)
           end.to_sentence
 
-          if request.format.json?
+          if json_response_request?
             render json: { error: message }, status: :unprocessable_content
           else
             flash.now[:alert] = message
             render :show, layout: 'plain', status: :unprocessable_content
           end
+        end
+
+        # Builder posílá JSON body, ale `Accept: */*` (fetch default), takže
+        # `request.format` je HTML; rozhodovat se musí podle těla requestu.
+        def json_response_request?
+          request.format.json? || request.media_type == 'application/json'
         end
 
         def qes_template_error?(record)

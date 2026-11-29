@@ -130,11 +130,11 @@ RSpec.describe Template do
     expect(template.save).to be true
   end
 
-  it 'requires preserved order for multiple signers' do
+  it 'normalizes a missing signing order to preserved' do
     template = add_qes_fields!(build_template!(only_field_types: %w[text], submitter_count: 2))
 
-    expect(template.save).to be false
-    expect(template.errors[:fields]).to include('qes_signing_order_required')
+    expect(template.save).to be true
+    expect(template.reload.preferences['submitters_order']).to eq('preserved')
   end
 
   it 'rejects parallel signers with the same order' do
