@@ -27,5 +27,23 @@ module Qes
 
       submitter
     end
+
+    # Pozvánka dalšího signera v `preserved` řetězu (SPEC § 4.6). Upstream bere
+    # `sent_at` jako "ještě nebyl pozván", ale e-mail může odejít dřív, než je
+    # signer na řadě (ruční Send email, API `submitters_order: random`); pozvánka
+    # po dokončení předchůdce se pak tiše zahodí. Pro QES ptáme, jestli byl
+    # pozván od dokončení předchůdce, ne jestli mu někdy něco odešlo.
+    def invitation_pending?(submitter)
+      return submitter.sent_at.blank? unless Qes.active_for?(submitter.submission)
+      return true if submitter.sent_at.blank?
+
+      previous_completed_at = submitter.submission.submitters.where.not(id: submitter.id).maximum(:completed_at)
+
+      previous_completed_at.present? &&
+        !submitter.submission_events
+                 .where(event_type: 'send_email')
+                 .where('created_at >= ?', previous_completed_at)
+                 .exists?
+    end
   end
 end
