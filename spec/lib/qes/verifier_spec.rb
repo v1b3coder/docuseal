@@ -156,7 +156,9 @@ RSpec.describe Qes::Verifier do
 
   it 'keeps a DSS/LTV update valid' do
     crl = OpenSSL::X509::CRL.new(QesHelpers.pki_path('root.crl').binread)
-    with_dss = Qes::Dss.apply(pdf, crls: [crl.to_der])
+    signed = pdf # fixture se podepisuje teď, posun času patří až DSS revizi
+    # Inkrementální zápis posouvá /Info /ModDate; DSS i o pár sekund později musí zůstat validní.
+    with_dss = travel_to(Time.current + 2.seconds) { Qes::Dss.apply(signed, crls: [crl.to_der]) }
 
     report = described_class.call(with_dss, name: 'with-dss.pdf')
 
@@ -280,7 +282,10 @@ RSpec.describe Qes::Verifier do
       stamped, state = Qes::DocTimestamp.apply(stamped, tsa_url: 'http://tsa.test')
       expect(state).to eq('applied')
     end
-    stamped = Qes::Dss.apply(stamped, certs: [QesHelpers.certificate.to_der])
+    # DSS revize bez nového DocTS pole: /ModDate se posune, pokrytí musí zůstat platné.
+    stamped = travel_to(Time.current + 2.seconds) do
+      Qes::Dss.apply(stamped, certs: [QesHelpers.certificate.to_der])
+    end
 
     expect(described_class.call(stamped, name: 'renewed-lta.pdf'))
       .to include(verdict: 'valid', modified: false, coverage: 'partial')

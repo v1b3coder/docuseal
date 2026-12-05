@@ -36,4 +36,14 @@ RSpec.describe Qes::RevisionChanges do
 
     expect(described_class.allowed?(append(document), signed_end)).to be false
   end
+
+  it 'ignores a /ModDate bump in an appended revision' do
+    signed = QesHelpers.signed_pdf
+    signed_end = Qes::TbsDocument.byte_range(signed)[2] + Qes::TbsDocument.byte_range(signed)[3]
+    document = HexaPDF::Document.new(io: StringIO.new(signed))
+    # Každý zápis posouvá /ModDate (sekundová přesnost); revize bez změny obsahu zůstává povolená.
+    appended = travel_to(Time.current + 2.seconds) { append(document) }
+
+    expect(described_class.allowed?(appended, signed_end)).to be true
+  end
 end

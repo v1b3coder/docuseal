@@ -107,8 +107,10 @@ module Qes
       info = document.trailer[:Info]
       info = document.object(info) if info.is_a?(HexaPDF::Reference)
       info = info.value if info.is_a?(HexaPDF::Object)
-      # Signing legitimně mění `/ModDate`; ostatní změny `/Info` se porovnávají.
-      info = info.except(:ModDate) if ignored.any? && info.is_a?(Hash)
+      # Každý inkrementální zápis posouvá `/ModDate` (HexaPDF `update_fields: true`,
+      # i DSS revize bez nového DocTS pole), takže se `/ModDate` neporovnává nikdy;
+      # ostatní změny `/Info` ano (nález: DSS >1 s po podpisu vycházel jako invalid).
+      info = info.except(:ModDate) if info.is_a?(Hash)
       info = normalize(info, document, objects, ignored, :info)
       [root, info, objects]
     end
